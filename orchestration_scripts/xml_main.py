@@ -28,8 +28,6 @@ importlib.reload(xpw)  # Reload to ensure latest changes
 # COMMAND ----------
 
 # DBTITLE 1,Pipeline configuration
-
-
 # Set up configuration parameters
 dbutils.widgets.text("OUTPUT_CATALOG", "test3", "Output Catalog")
 dbutils.widgets.text("OUTPUT_SCHEMA", "default", "Output Schema")
@@ -73,24 +71,6 @@ xpw.AUDIT_TABLE_NAME = audit_table_name
 xpw.PATIENT_ID_FIELD = dbutils.widgets.get("PATIENT_ID_FIELD")
 xpw.ROOT_ROW_TAG = dbutils.widgets.get("ROOT_ROW_TAG")
 
-# Set the audit_schema in the module
-xpw.audit_schema = StructType([
-    StructField("file_path", StringType(), False),
-    StructField("file_name", StringType(), False),
-    StructField("file_size_bytes", LongType(), False),
-    StructField("xml_type", StringType(), True),
-    StructField("root_tag", StringType(), True),
-    StructField("row_count", IntegerType(), False),
-    StructField("target_table", StringType(), True),
-    StructField("patient_ids", StringType(), True),
-    StructField("process_start_time", TimestampType(), False),
-    StructField("process_end_time", TimestampType(), False),
-    StructField("process_duration_s", DoubleType(), False),
-    StructField("sanitization_flags", StringType(), True),
-    StructField("parse_status", StringType(), False),
-    StructField("error_message", StringType(), True)
-])
-
 print(f"\nConfiguration loaded:")
 print(f"  New files to process: {file_count}")
 print(f"  Output: {xpw.OUTPUT_CATALOG}.{xpw.OUTPUT_SCHEMA}")
@@ -109,14 +89,3 @@ xpw.main()
 
 # MAGIC %sql
 # MAGIC select * from test3.default.xml_audit_log_5
-
-# COMMAND ----------
-
-dbutils.fs.ls("dbfs:/Volumes/workspace/default/test")
-
-# COMMAND ----------
-
-# DBTITLE 1,List all created tables
-# MAGIC %sql
-# MAGIC -- Show all tables in the test3.default schema
-# MAGIC SHOW TABLES IN test3.default

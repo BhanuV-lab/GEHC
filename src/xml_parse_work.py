@@ -31,6 +31,43 @@ def _init_globals():
 _init_globals()
 
 
+# ============================================================================
+# MODULE-LEVEL CONSTANTS AND SCHEMAS
+# ============================================================================
+
+# Default patient ID field name (can be overridden by calling notebook)
+PATIENT_ID_FIELD = 'patient_id'
+
+# Audit table schema definition
+audit_schema = StructType([
+    StructField("file_path", StringType(), False),
+    StructField("file_name", StringType(), False),
+    StructField("file_size_bytes", LongType(), False),
+    StructField("xml_type", StringType(), True),
+    StructField("root_tag", StringType(), True),
+    StructField("row_count", IntegerType(), False),
+    StructField("target_table", StringType(), True),
+    StructField("patient_ids", StringType(), True),
+    StructField("process_start_time", TimestampType(), False),
+    StructField("process_end_time", TimestampType(), False),
+    StructField("process_duration_s", DoubleType(), False),
+    StructField("sanitization_flags", StringType(), True),
+    StructField("parse_status", StringType(), False),
+    StructField("error_message", StringType(), True)
+])
+
+# Runtime configuration variables (set by calling notebook before main())
+XML_FILES_DF = None
+ROOT_ROW_TAG = None
+OUTPUT_CATALOG = None
+OUTPUT_SCHEMA = None
+AUDIT_TABLE_NAME = None
+
+
+# ============================================================================
+# XML PROCESSING FUNCTIONS
+# ============================================================================
+
 def sanitize_xml(raw_bytes: bytes) -> tuple:
     """
     Sanitize raw XML bytes to handle common real-world issues.
@@ -76,7 +113,7 @@ def sanitize_xml(raw_bytes: bytes) -> tuple:
                 sanitization_flags.append("XML_DECLARATION_REPAIRED")
         
         # Step 4: Replace smart/curly quotes in XML declaration with straight quotes
-        smart_quotes = {'‘': "'", '’': "'", '“': '"', '”': '"'}
+        smart_quotes = {''': "'", ''': "'", '"': '"', '"': '"'}
         xml_decl_end = xml_string.find('?>') + 2 if '?>' in xml_string else 100
         header = xml_string[:xml_decl_end]
         body = xml_string[xml_decl_end:]
