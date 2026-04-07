@@ -68,113 +68,37 @@ AUDIT_TABLE_NAME = None
 # XML PROCESSING FUNCTIONS
 # ============================================================================
 
-def sanitize_xml(raw_bytes: bytes) -> tuple:
+def parse_xml(raw_bytes: bytes) -> ET.Element:
     """
-    Sanitize raw XML bytes to handle common real-world issues.
+    Parse raw XML bytes into ElementTree Element.
     
     Args:
         raw_bytes: Raw byte content from XML file
     
     Returns:
-        Tuple of (sanitized_xml_string, list_of_sanitization_flags)
-    """
-    sanitization_flags = []
-    
-    try:
-        # Step 1: Strip BOM (Byte Order Mark)
-        if raw_bytes.startswith(b'\xef\xbb\xbf'):  # UTF-8 BOM
-            raw_bytes = raw_bytes[3:]
-            sanitization_flags.append("UTF8_BOM_REMOVED")
-        elif raw_bytes.startswith(b'\xff\xfe') or raw_bytes.startswith(b'\xfe\xff'):  # UTF-16 BOM
-            raw_bytes = raw_bytes[2:]
-            sanitization_flags.append("UTF16_BOM_REMOVED")
-        
-        # Decode to string (try UTF-8, fallback to latin-1)
-        try:
-            xml_string = raw_bytes.decode('utf-8')
-        except UnicodeDecodeError:
-            xml_string = raw_bytes.decode('latin-1')
-            sanitization_flags.append("LATIN1_ENCODING_USED")
-        
-        # Step 2: Strip junk characters before first '<'
-        first_bracket = xml_string.find('<')
-        if first_bracket > 0:
-            xml_string = xml_string[first_bracket:]
-            sanitization_flags.append("JUNK_PREFIX_REMOVED")
-        
-        # Step 3: Repair malformed XML declaration
-        xml_decl_pattern = r'^(<\?xml[^>]*\?>)'
-        match = re.match(xml_decl_pattern, xml_string, re.IGNORECASE)
-        if match:
-            decl = match.group(1)
-            # Check if declaration is malformed
-            if 'version' not in decl.lower() or 'encoding' not in decl.lower():
-                xml_string = re.sub(xml_decl_pattern, '<?xml version="1.0" encoding="UTF-8"?>', xml_string, flags=re.IGNORECASE)
-                sanitization_flags.append("XML_DECLARATION_REPAIRED")
-        
-        # Step 4: Replace smart/curly quotes in XML declaration with straight quotes
-        smart_quotes = {''': "'", ''': "'", '"': '"', '"': '"'}
-        xml_decl_end = xml_string.find('?>') + 2 if '?>' in xml_string else 100
-        header = xml_string[:xml_decl_end]
-        body = xml_string[xml_decl_end:]
-        
-        if any(sq in header for sq in smart_quotes.keys()):
-            for smart, straight in smart_quotes.items():
-                header = header.replace(smart, straight)
-            xml_string = header + body
-            sanitization_flags.append("SMART_QUOTES_FIXED")
-        
-        # Step 5: Escape unescaped ampersands
-        # Match & not followed by known entities (amp, lt, gt, quot, apos, #)
-        unescaped_amp_pattern = r'&(?!(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)'
-        if re.search(unescaped_amp_pattern, xml_string):
-            xml_string = re.sub(unescaped_amp_pattern, '&amp;', xml_string)
-            sanitization_flags.append("AMPERSANDS_ESCAPED")
-        
-        return xml_string, sanitization_flags
-    
-    except Exception as e:
-        print(f"Error during sanitization: {e}")
-        # Return original decoded content as fallback
-        try:
-            return raw_bytes.decode('utf-8', errors='ignore'), ["SANITIZATION_ERROR"]
-        except:
-            return raw_bytes.decode('latin-1', errors='ignore'), ["SANITIZATION_ERROR"]
-def parse_xml(xml_string: str) -> ET.Element:
-    """
-    Parse sanitized XML string into ElementTree Element.
-    
-    Args:
-        xml_string: Sanitized XML content as string
-    
-    Returns:
         Root Element of the parsed XML tree
     
     Raises:
-        ET.ParseError: If parsing fails even after aggressive sanitization
+        ET.ParseError: If parsing fails
     """
     try:
-        # First parsing attempt
+        # Try UTF-8 decoding first
+        try:
+            xml_string = raw_bytes.decode('utf-8')
+        except UnicodeDecodeError:
+            # Fallback to latin-1
+            xml_string = raw_bytes.decode('latin-1')
+        
+        # Parse XML as-is
         root = ET.fromstring(xml_string)
         return root
     
     except ET.ParseError as e:
-        print(f"Initial parse failed: {e}. Attempting aggressive sanitization...")
-        
-        try:
-            # Aggressive sanitization: remove non-printable characters
-            # Keep only printable ASCII, newlines, tabs, and extended Unicode chars
-            cleaned = ''.join(char for char in xml_string 
-                            if char.isprintable() or char in ('\n', '\r', '\t') or ord(char) > 127)
-            
-            # Try parsing again
-            root = ET.fromstring(cleaned)
-            print("Parse succeeded after aggressive sanitization.")
-            return root
-        
-        except ET.ParseError as e2:
-            # Final failure - re-raise with context
-            raise ET.ParseError(f"XML parsing failed after all sanitization attempts: {e2}")
+        raise ET.ParseError(f"XML parsing failed: {e}")
+    except Exception as e:
+        raise Exception(f"Unexpected error during XML parsing: {e}")
+
+
 def detect_xml_type(root: ET.Element) -> str:
     """
     Dynamically detect XML document type without hardcoded type names.
@@ -215,6 +139,8 @@ def detect_xml_type(root: ET.Element) -> str:
     xml_type = re.sub(r'_+', '_', xml_type).strip('_')
     
     return xml_type
+
+
 def element_to_dict(element: ET.Element) -> dict:
     """
     Recursively convert an ElementTree Element to a nested Python dict/list.
@@ -268,6 +194,8 @@ def element_to_dict(element: ET.Element) -> dict:
         return ""
     
     return result
+
+
 def clean_column_name(key: str) -> str:
     """
     Clean column name to be production-ready.
@@ -304,6 +232,8 @@ def clean_column_name(key: str) -> str:
         key = "unknown"
     
     return key
+
+
 def flatten_dict(nested: dict, parent_key: str = "", sep: str = "__") -> dict:
     """
     Flatten nested dictionary into single-level dict with path-based keys.
@@ -354,6 +284,8 @@ def flatten_dict(nested: dict, parent_key: str = "", sep: str = "__") -> dict:
         flat_dict[clean_key] = value
     
     return flat_dict
+
+
 def create_dataframe_with_metadata(rows: list, xml_type: str, is_base_table: bool = False) -> 'DataFrame':
     """
     Convert list of flattened row dicts to Spark DataFrame.
@@ -413,6 +345,38 @@ def create_dataframe_with_metadata(rows: list, xml_type: str, is_base_table: boo
                         f"All columns must be clean (no leading/trailing underscores, no # or @).")
     
     return df
+
+
+def create_audit_table_if_not_exists(catalog: str, schema: str, audit_table_name: str):
+    """
+    Create the audit table if it doesn't exist.
+    
+    Args:
+        catalog: Output catalog name
+        schema: Output schema name
+        audit_table_name: Name of the audit table
+    """
+    full_audit_table = f"{catalog}.{schema}.{audit_table_name}"
+    
+    # Check if table exists
+    if not spark.catalog.tableExists(full_audit_table):
+        print(f"Creating audit table: {full_audit_table}")
+        
+        # Create empty DataFrame with audit schema
+        empty_audit_df = spark.createDataFrame([], schema=audit_schema)
+        
+        # Write to create the table
+        empty_audit_df.write.format("delta") \
+            .mode("overwrite") \
+            .option("delta.autoOptimize.optimizeWrite", "true") \
+            .option("delta.autoOptimize.autoCompact", "true") \
+            .saveAsTable(full_audit_table)
+        
+        print(f"  Audit table created successfully: {full_audit_table}")
+    else:
+        print(f"Audit table already exists: {full_audit_table}")
+
+
 def write_base_patient_table(df: 'DataFrame', catalog: str, schema: str, patient_id_field: str):
     """
     Write the base patient demographics table with MERGE on patient_id.
@@ -482,6 +446,8 @@ def write_base_patient_table(df: 'DataFrame', catalog: str, schema: str, patient
             .saveAsTable(full_table_name)
         
         print(f"  Created new table: {full_table_name}")
+
+
 def write_child_table(df: 'DataFrame', xml_type: str, catalog: str, schema: str, patient_id_field: str):
     """
     Write a child table (non-demographics) with business columns only.
@@ -524,6 +490,8 @@ def write_child_table(df: 'DataFrame', xml_type: str, catalog: str, schema: str,
         .saveAsTable(full_table_name)
     
     print(f"  Appended to table: {full_table_name}")
+
+
 def write_audit_record(
     file_path: str,
     file_name: str,
@@ -535,7 +503,6 @@ def write_audit_record(
     patient_ids: list,
     process_start_time: datetime,
     process_end_time: datetime,
-    sanitization_flags: list,
     parse_status: str,
     error_message: str,
     catalog: str,
@@ -552,7 +519,7 @@ def write_audit_record(
     # Calculate duration
     duration_seconds = (process_end_time - process_start_time).total_seconds()
     
-    # Create audit record tuple with explicit types (removed: audit_id, patient_id, databricks_job_id, ingested_by)
+    # Create audit record tuple with explicit types
     audit_data = (
         str(file_path),                                                 # file_path
         str(file_name),                                                 # file_name
@@ -565,7 +532,7 @@ def write_audit_record(
         process_start_time,                                            # process_start_time
         process_end_time,                                              # process_end_time
         float(duration_seconds),                                       # process_duration_s
-        ','.join(sanitization_flags) if sanitization_flags else None,  # sanitization_flags
+        None,                                                          # sanitization_flags (kept for schema compatibility)
         str(parse_status),                                             # parse_status
         str(error_message) if error_message else None                  # error_message
     )
@@ -581,6 +548,8 @@ def write_audit_record(
         .saveAsTable(full_audit_table)
     
     print(f"  Audit record written to {full_audit_table}")
+
+
 def process_xml_file(file_path: str, patient_id_field: str, root_row_tag: str) -> dict:
     """
     Process a single XML file end-to-end.
@@ -598,7 +567,6 @@ def process_xml_file(file_path: str, patient_id_field: str, root_row_tag: str) -
         'file_name': file_path.split('/')[-1],
         'status': 'FAILED',
         'error_message': None,
-        'sanitization_flags': [],
         'rows_by_type': {},  # {xml_type: [row_dicts]}
         'root_tag': None,
         'patient_ids': set()
@@ -611,12 +579,8 @@ def process_xml_file(file_path: str, patient_id_field: str, root_row_tag: str) -
         
         result['file_size_bytes'] = len(raw_bytes)
         
-        # Sanitize
-        xml_string, sanitization_flags = sanitize_xml(bytes(raw_bytes))
-        result['sanitization_flags'] = sanitization_flags
-        
-        # Parse
-        root = parse_xml(xml_string)
+        # Parse XML directly without sanitization
+        root = parse_xml(bytes(raw_bytes))
         result['root_tag'] = root.tag.split('}')[-1] if '}' in root.tag else root.tag
         
         # Detect XML type
@@ -701,6 +665,8 @@ def process_xml_file(file_path: str, patient_id_field: str, root_row_tag: str) -
         print(f"Error processing {file_path}: {e}")
     
     return result
+
+
 def main():
     """
     Main orchestration function - processes all XML files end-to-end.
@@ -709,6 +675,9 @@ def main():
     print("XML PARSING PIPELINE STARTED")
     print("="*80)
     
+    # Create audit table if it doesn't exist
+    print("\nInitializing audit table...")
+    create_audit_table_if_not_exists(OUTPUT_CATALOG, OUTPUT_SCHEMA, AUDIT_TABLE_NAME)
     
     # Get XML files from DataFrame (passed from notebook)
     # Use toLocalIterator() instead of collect() to avoid memory issues with large datasets
@@ -762,7 +731,6 @@ def main():
                 patient_ids=list(file_result['patient_ids']),
                 process_start_time=process_start,
                 process_end_time=process_end,
-                sanitization_flags=file_result['sanitization_flags'],
                 parse_status=file_result['status'],
                 error_message=file_result['error_message'],
                 catalog=OUTPUT_CATALOG,

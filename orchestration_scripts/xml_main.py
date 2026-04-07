@@ -3,9 +3,16 @@
 # [tool.databricks.environment]
 # environment_version = "2"
 # ///
+# DBTITLE 1,Pipeline Overview
 # MAGIC %md
-# MAGIC ## Main Entry Point
+# MAGIC ## XML Parsing Pipeline - Main Entry Point
+# MAGIC
 # MAGIC Auto-generated from: `/Workspace/Users/bhanulatha.vaddadhi@gmail.com/xml_parse_work`
+# MAGIC
+# MAGIC **Parsing Approach:**
+# MAGIC - Parses XML files as-is without modifications
+# MAGIC - Logs parsing errors without attempting to sanitize or fix malformed XML
+# MAGIC - Writes audit records for all files (success and failure)
 
 # COMMAND ----------
 
@@ -30,7 +37,7 @@ importlib.reload(xpw)  # Reload to ensure latest changes
 # DBTITLE 1,Pipeline configuration
 # Set up configuration parameters
 dbutils.widgets.text("OUTPUT_CATALOG", "test3", "Output Catalog")
-dbutils.widgets.text("OUTPUT_SCHEMA", "default", "Output Schema")
+dbutils.widgets.text("OUTPUT_SCHEMA", "default_1", "Output Schema")
 dbutils.widgets.text("AUDIT_TABLE_NAME", "xml_audit_log_5", "Audit Table Name")
 dbutils.widgets.text("PATIENT_ID_FIELD", "patient_id", "Patient ID Field")
 dbutils.widgets.text("ROOT_ROW_TAG", "patientdemographics,patient", "Root Row Tag")
@@ -41,19 +48,36 @@ output_schema = dbutils.widgets.get("OUTPUT_SCHEMA")
 audit_table_name = dbutils.widgets.get("AUDIT_TABLE_NAME")
 full_audit_table = f"{output_catalog}.{output_schema}.{audit_table_name}"
 
+# Check if audit table exists
+audit_table_exists = spark.catalog.tableExists(full_audit_table)
+print(f"Audit table exists: {audit_table_exists}")
+
 # Query DQ results for XML files that passed validation
 # Use LEFT ANTI JOIN to exclude already processed files (incremental processing)
-xml_files_df = spark.sql(f"""
-    SELECT 
-        dq.file_path,
-        dq.processing_ts
-    FROM gehc_dq_catalog.gehc_dq_schema.dq_test_results dq
-    LEFT ANTI JOIN {full_audit_table} audit
-        ON dq.file_path = audit.file_path
-    WHERE lower(dq.file_format) = 'xml'
-      AND lower(dq.status) = 'pass'
-    ORDER BY dq.processing_ts
-""")
+if audit_table_exists:
+    print("Using incremental mode - excluding already processed files")
+    xml_files_df = spark.sql(f"""
+        SELECT 
+            dq.file_path,
+            dq.processing_ts
+        FROM gehc_dq_catalog.gehc_dq_schema.dq_test_results dq
+        LEFT ANTI JOIN {full_audit_table} audit
+            ON dq.file_path = audit.file_path
+        WHERE lower(dq.file_format) = 'xml'
+          AND lower(dq.status) = 'pass'
+        ORDER BY dq.processing_ts
+    """)
+else:
+    print("First run - processing all files (audit table will be created)")
+    xml_files_df = spark.sql("""
+        SELECT 
+            dq.file_path,
+            dq.processing_ts
+        FROM gehc_dq_catalog.gehc_dq_schema.dq_test_results dq
+        WHERE lower(dq.file_format) = 'xml'
+          AND lower(dq.status) = 'pass'
+        ORDER BY dq.processing_ts
+    """)
 
 # Get count of new files to process
 file_count = xml_files_df.count()
@@ -88,4 +112,4 @@ xpw.main()
 # COMMAND ----------
 
 # MAGIC %sql
-# MAGIC select * from test3.default.xml_audit_log_5
+# MAGIC select * from test3.default_1.xml_audit_log_5
