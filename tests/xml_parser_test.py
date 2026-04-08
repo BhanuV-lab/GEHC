@@ -55,6 +55,45 @@ def load_xml_file():
 
 
 # ============================================================================
+# FUNCTION TEST 0: discover_xml_files
+# ============================================================================
+
+class TestDiscoverXmlFilesFunction:
+    """Test discover_xml_files function"""
+    
+    def test_discover_xml_files(self, all_xml_files):
+        """Test that discover_xml_files can find XML files in volume"""
+        # Create mock dbutils with mock file listing
+        mock_dbutils = MagicMock()
+        mock_spark = MagicMock()
+        
+        # Convert all_xml_files to mock fs items
+        mock_items = []
+        for filename, filepath in all_xml_files:
+            mock_item = MagicMock()
+            mock_item.name = filename
+            mock_item.path = filepath if filepath.startswith('dbfs:') else f'dbfs:{filepath}'
+            mock_item.isDir.return_value = False
+            mock_items.append(mock_item)
+        
+        mock_dbutils.fs.ls.return_value = mock_items
+        
+        with patch('src.xml_parse_work.dbutils', mock_dbutils), \
+             patch('src.xml_parse_work.spark', mock_spark):
+            from src.xml_parse_work import discover_xml_files
+            
+            discovered_files = discover_xml_files(VOLUME_PATH)
+            
+            assert discovered_files is not None
+            assert isinstance(discovered_files, list)
+            assert len(discovered_files) > 0
+            
+            print(f"  ✓ Discovered {len(discovered_files)} XML files")
+            for file_path in discovered_files[:5]:
+                print(f"    • {file_path.split('/')[-1]}")
+
+
+# ============================================================================
 # FUNCTION TEST 1: parse_xml
 # ============================================================================
 
